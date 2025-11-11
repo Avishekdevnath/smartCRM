@@ -1,0 +1,503 @@
+// SmartCRM SaaS - Multi-Tenant Customer/Student Relationship Manager
+// Prisma Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("SESSION_POOLER")
+}
+
+// ============================================
+// Core Entities
+// ============================================
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  passwordHash  String   @map("password_hash")
+  name          String?
+  emailVerified Boolean  @default(false) @map("email_verified")
+  verificationToken String? @unique @map("verification_token")
+  verificationTokenExpiresAt DateTime? @map("verification_token_expires_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  memberships   WorkspaceMember[]
+  callsCreated  Call[]
+  followupsCreated Followup[]
+  auditLogs     AuditLog[]
+  
+  @@map("users")
+}
+
+model Workspace {
+  id            String   @id @default(cuid())
+  name          String
+  logo          String?
+  timezone      String   @default("Asia/Dhaka")
+  plan          Plan     @default(FREE)
+  // Email digest preferences
+  dailyDigestEnabled   Boolean  @default(true) @map("daily_digest_enabled")
+  dailyDigestTime      String?  @default("09:00") @map("daily_digest_time") // HH:MM format in workspace timezone
+  weeklyDigestEnabled  Boolean  @default(true) @map("weekly_digest_enabled")
+  weeklyDigestDay      String?  @default("MONDAY") @map("weekly_digest_day") // MONDAY, TUESDAY, etc.
+  weeklyDigestTime     String?  @default("09:00") @map("weekly_digest_time") // HH:MM format
+  followupRemindersEnabled Boolean @default(true) @map("followup_reminders_enabled")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  members       WorkspaceMember[]
+  groups        Group[]
+  courses       Course[]
+  students      Student[]
+  calls         Call[]
+  followups     Followup[]
+  callLists     CallList[]
+  imports       Import[]
+  auditLogs     AuditLog[]
+  invitations   Invitation[]
+  customRoles   CustomRole[]
+  
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  workspaceId   String   @map("workspace_id")
+  role          Role     @default(MEMBER) // Legacy role for backward compatibility
+  customRoleId  String?  @map("custom_role_id") // Custom role reference
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customRole    CustomRole? @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+  groupAccess   GroupAccess[]
+  assignedCallListItems CallListItem[]
+  assignedFollowups Followup[]
+  
+  @@unique([userId, workspaceId])
+  @@map("workspace_members")
+}
+
+model Group {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  name          String
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  access        GroupAccess[]
+  enrollments   Enrollment[]
+  statuses      StudentGroupStatus[]
+  calls         Call[]
+  followups     Followup[]
+  callLists     CallList[]
+  
+  @@unique([workspaceId, name])
+  @@map("groups")
+}
+
+model GroupAccess {
+  id            String   @id @default(cuid())
+  memberId      String   @map("member_id")
+  groupId       String   @map("group_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  
+  // Relations
+  member        WorkspaceMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  group         Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  @@unique([memberId, groupId])
+  @@map("group_access")
+}
+
+model Course {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  name          String
+  description   String?
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  modules       Module[]
+  enrollments   Enrollment[]
+  
+  @@unique([workspaceId, name])
+  @@map("courses")
+}
+
+model Module {
+  id            String   @id @default(cuid())
+  courseId      String   @map("course_id")
+  name          String
+  description   String?
+  orderIndex    Int      @default(0) @map("order_index")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  enrollments   Enrollment[]
+  progress      ModuleProgress[]
+  
+  @@unique([courseId, name])
+  @@map("modules")
+}
+
+model Student {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  name          String
+  email         String?
+  tags          String[] @default([])
+  isDeleted     Boolean  @default(false) @map("is_deleted")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  phones        StudentPhone[]
+  enrollments   Enrollment[]
+  statuses      StudentGroupStatus[]
+  calls         Call[]
+  followups     Followup[]
+  callListItems CallListItem[]
+  progress      ModuleProgress[]
+  
+  @@map("students")
+}
+
+model StudentPhone {
+  id            String   @id @default(cuid())
+  studentId     String   @map("student_id")
+  workspaceId   String   @map("workspace_id")
+  phone         String
+  isPrimary     Boolean  @default(false) @map("is_primary")
+  createdAt     DateTime @default(now()) @map("created_at")
+  
+  // Relations
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  
+  @@unique([workspaceId, phone])
+  @@map("student_phones")
+}
+
+model Enrollment {
+  id            String   @id @default(cuid())
+  studentId     String   @map("student_id")
+  groupId       String   @map("group_id")
+  courseId      String?  @map("course_id")
+  moduleId      String?  @map("module_id")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  group         Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  course        Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  module        Module?  @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  
+  @@unique([studentId, groupId, courseId, moduleId])
+  @@map("enrollments")
+}
+
+model StudentGroupStatus {
+  id            String   @id @default(cuid())
+  studentId     String   @map("student_id")
+  groupId       String   @map("group_id")
+  status        StudentStatus @default(NEW)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  group         Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  @@unique([studentId, groupId])
+  @@map("student_group_statuses")
+}
+
+model ModuleProgress {
+  id            String   @id @default(cuid())
+  studentId     String   @map("student_id")
+  moduleId      String   @map("module_id")
+  isCompleted   Boolean  @default(false) @map("is_completed")
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  module        Module   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  
+  @@unique([studentId, moduleId])
+  @@map("module_progress")
+}
+
+model Call {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  studentId     String   @map("student_id")
+  groupId       String   @map("group_id")
+  createdBy     String   @map("created_by")
+  callDate      DateTime @default(now()) @map("call_date")
+  callStatus    String   @map("call_status")
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  group         Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  creator       User     @relation(fields: [createdBy], references: [id])
+  
+  @@index([workspaceId, groupId, callDate])
+  @@map("calls")
+}
+
+model Followup {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  studentId     String   @map("student_id")
+  groupId       String   @map("group_id")
+  createdBy     String   @map("created_by")
+  assignedTo    String?  @map("assigned_to")
+  dueAt         DateTime @map("due_at")
+  status        FollowupStatus @default(PENDING)
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  group         Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  creator       User     @relation(fields: [createdBy], references: [id])
+  assignee      WorkspaceMember? @relation(fields: [assignedTo], references: [id], onDelete: SetNull)
+  
+  @@index([workspaceId, groupId, dueAt])
+  @@map("followups")
+}
+
+model CallList {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  groupId       String   @map("group_id")
+  name          String
+  source        CallListSource
+  meta          Json?    // Custom fields configuration
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  group         Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  items         CallListItem[]
+  
+  @@map("call_lists")
+}
+
+model CallListItem {
+  id            String   @id @default(cuid())
+  callListId    String   @map("call_list_id")
+  studentId     String   @map("student_id")
+  assignedTo    String?  @map("assigned_to")
+  state         CallListState @default(QUEUED)
+  priority      Int      @default(0)
+  custom        Json?    // Custom field values
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  callList      CallList @relation(fields: [callListId], references: [id], onDelete: Cascade)
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  assignee      WorkspaceMember? @relation(fields: [assignedTo], references: [id], onDelete: SetNull)
+  
+  @@unique([callListId, studentId])
+  @@map("call_list_items")
+}
+
+model Import {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  fileName      String   @map("file_name")
+  totalRows     Int      @map("total_rows")
+  successCount  Int      @default(0) @map("success_count")
+  duplicateCount Int     @default(0) @map("duplicate_count")
+  errorCount    Int      @default(0) @map("error_count")
+  status        ImportStatus @default(PENDING)
+  meta          Json?    // Store parsed file data for commit
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  
+  @@map("imports")
+}
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  userId        String   @map("user_id")
+  action        String
+  entity        String
+  entityId      String?  @map("entity_id")
+  metadata      Json?
+  createdAt     DateTime @default(now()) @map("created_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id])
+  
+  @@index([workspaceId, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================
+// Invitation & Custom Roles System
+// ============================================
+
+model Invitation {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  email         String
+  token         String   @unique // Secure invitation token
+  customRoleId  String?  @map("custom_role_id") // Optional custom role
+  role          Role     @default(MEMBER) // Fallback to enum role
+  invitedBy     String   @map("invited_by") // User ID who sent invitation
+  status        InvitationStatus @default(PENDING)
+  expiresAt     DateTime @map("expires_at")
+  acceptedAt    DateTime? @map("accepted_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customRole    CustomRole? @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+  
+  @@unique([workspaceId, email, status])
+  @@index([token])
+  @@index([workspaceId, status])
+  @@map("invitations")
+}
+
+model CustomRole {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  name          String
+  description   String?
+  isSystem      Boolean  @default(false) @map("is_system") // System roles cannot be deleted
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  permissions   RolePermission[]
+  members       WorkspaceMember[]
+  invitations   Invitation[]
+  
+  @@unique([workspaceId, name])
+  @@map("custom_roles")
+}
+
+model Permission {
+  id            String   @id @default(cuid())
+  resource      String   // e.g., "students", "calls", "workspaces"
+  action        String   // e.g., "create", "read", "update", "delete", "manage"
+  description   String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  
+  // Relations
+  rolePermissions RolePermission[]
+  
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id            String   @id @default(cuid())
+  customRoleId  String   @map("custom_role_id")
+  permissionId  String   @map("permission_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  
+  // Relations
+  customRole    CustomRole @relation(fields: [customRoleId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  @@unique([customRoleId, permissionId])
+  @@map("role_permissions")
+}
+
+// ============================================
+// Enums
+// ============================================
+
+enum Plan {
+  FREE
+  PRO
+  BUSINESS
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum StudentStatus {
+  NEW
+  IN_PROGRESS
+  FOLLOW_UP
+  CONVERTED
+  LOST
+}
+
+enum FollowupStatus {
+  PENDING
+  DONE
+  SKIPPED
+}
+
+enum CallListSource {
+  IMPORT
+  FILTER
+  MANUAL
+}
+
+enum CallListState {
+  QUEUED
+  CALLING
+  DONE
+  SKIPPED
+}
+
+enum ImportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  CANCELLED
+}

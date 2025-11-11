@@ -1,0 +1,33 @@
+# IDE and OS files
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Dependencies
+node_modules/
+package-lock.json
+pnpm-lock.yaml
+
+# Build and dist
+dist/
+build/
+.next/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Guides and documentation (keep local only)
+**/guides/
+guides/
+
+# OS executables
+*.exe
+
+# Misc
+.DS_Store
+*.log
+
